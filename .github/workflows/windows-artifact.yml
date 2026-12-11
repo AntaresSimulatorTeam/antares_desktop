@@ -1,0 +1,86 @@
+name: windows-artifact
+
+# Manual build of the Windows desktop package from any AntaREST branch / tag / commit.
+# The result is uploaded as a workflow artifact (not attached to a release).
+on:
+  workflow_dispatch:
+    inputs:
+      antarest_ref:
+        description: "AntaREST branch, tag or commit SHA to build"
+        required: true
+        default: feat/antarest-desktop-external-link
+        type: string
+
+jobs:
+  binary:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: 🐙 Checkout GitHub repo (Also build submodule AntaREST)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: true
+
+      - name: Update submodule to requested AntaREST ref
+        env:
+          ANTAREST_REF: ${{ inputs.antarest_ref }}
+        run: |
+          cd antares_web
+          git fetch origin "$ANTAREST_REF"
+          git checkout --detach FETCH_HEAD
+          echo "Current commit: $(git log -1 --pretty=oneline)"
+
+      - name: 💚 Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.5
+
+      - name: 💚 Install dependencies
+        run: npm install
+        working-directory: antares_web/webapp
+
+      - name: 💚 Build webapp
+        run: bash ./build-front.sh
+        working-directory: scripts
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+
+      - name: 🐍 Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: 🐍 Install development dependencies
+        run: |
+          python -m pip install uv
+          cd antares_web/
+          uv sync --all-extras
+          cd ..
+
+      - name: 📦 Packaging
+        run: bash ./package_antares_web.sh
+        working-directory: scripts
+
+      - name: 📜️ Copy changelog file
+        run: |
+          cp antares_web/docs/CHANGELOG.md dist/package/CHANGELOG.md
+
+      - name: 📦 Archive Antares Desktop for Windows
+        env:
+          ANTAREST_REF: ${{ inputs.antarest_ref }}
+        run: |
+          SAFE_REF="${ANTAREST_REF//\//-}"
+          7z a "AntaresWeb-windows-${SAFE_REF}.zip" *
+        working-directory: dist/package
+
+      - name: 📦 Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AntaresWeb-windows-${{ github.run_number }}
+          path: dist/package/AntaresWeb-windows-*.zip
+          if-no-files-found: error
+          retention-days: 14
