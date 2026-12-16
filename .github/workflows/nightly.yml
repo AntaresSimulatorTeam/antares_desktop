@@ -11,12 +11,12 @@ on:
       antarest_ref:
         description: "AntaREST branch, tag or commit SHA to build"
         required: true
-        default: feat/antarest-desktop-external-link
+        default: dev
         type: string
 
 env:
   # `inputs` is empty on push, hence the fallback.
-  ANTAREST_REF: ${{ inputs.antarest_ref || 'feat/antarest-desktop-external-link' }}
+  ANTAREST_REF: ${{ inputs.antarest_ref || 'dev' }}
 
 jobs:
   binary:
