@@ -1,15 +1,29 @@
 name: nightly
+
+# TEMPORARY, do not merge into main: replaces the nightly build to produce a Windows
+# artifact from this branch. The file name must stay nightly.yml (already on main).
 on:
-  schedule:
-    - cron: '14 3 * * *'
+  push:
+    branches:
+      - ci/try-windows-build
+  workflow_dispatch:
+    inputs:
+      antarest_ref:
+        description: "AntaREST branch, tag or commit SHA to build"
+        required: true
+        default: feat/antarest-desktop-external-link
+        type: string
+
+env:
+  # `inputs` is empty on push, hence the fallback.
+  ANTAREST_REF: ${{ inputs.antarest_ref || 'feat/antarest-desktop-external-link' }}
 
 jobs:
   binary:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      max-parallel: 3
-      matrix:
-        os: [ubuntu-22.04]
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
 
     steps:
       - name: 🐙 Checkout GitHub repo (Also build submodule AntaREST)
@@ -18,13 +32,12 @@ jobs:
           fetch-depth: 0
           submodules: true
 
-      - name: Update submodule to latest commit of `dev`
+      - name: Update submodule to requested AntaREST ref
         run: |
           cd antares_web
-          git checkout dev
-          git pull
+          git fetch origin "$ANTAREST_REF"
+          git checkout --detach FETCH_HEAD
           echo "Current commit: $(git log -1 --pretty=oneline)"
-          cd ..
 
       - name: 💚 Set up Node.js
         uses: actions/setup-node@v4
@@ -61,13 +74,16 @@ jobs:
         run: |
           cp antares_web/docs/CHANGELOG.md dist/package/CHANGELOG.md
 
-      - name: 📦 Archive Antares Desktop for Ubuntu
-        # this is the only way to preserve file permission and symlinks
-        if: matrix.os != 'windows-latest'
-        run: zip -r --symlinks AntaresWeb.zip *
+      - name: 📦 Archive Antares Desktop for Windows
+        run: |
+          SAFE_REF="${ANTAREST_REF//\//-}"
+          7z a "AntaresWeb-windows-${SAFE_REF}.zip" *
         working-directory: dist/package
 
-      - name: 📦 Upload asset to release
-        run: gh release upload AntaresWebDev dist/package/AntaresWeb.zip  --clobber
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: 📦 Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AntaresWeb-windows-${{ github.run_number }}
+          path: dist/package/AntaresWeb-windows-*.zip
+          if-no-files-found: error
+          retention-days: 14
